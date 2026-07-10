@@ -189,6 +189,61 @@
     margin-top: 1rem;
   }
 
+  /* --- dial interactive (Section 3) --- */
+
+  .dial-stage {
+    display: flex;
+    justify-content: center;
+    margin: 1.25rem 0;
+  }
+
+  .dial-viewport {
+    width: 100%;
+    max-width: 320px;
+    background: #f3f0ea;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  svg#dialSvg {
+    flex: none;
+    width: 100%;
+    height: auto;
+    max-width: 280px;
+  }
+
+  .controls button.play-btn {
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    font-weight: 600;
+    padding: 0.45rem 1rem;
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    background: var(--accent-soft);
+    color: var(--accent);
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .controls button.play-btn:hover {
+    background: var(--accent);
+    color: var(--paper);
+  }
+
+  .controls button.play-btn:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+
+  .controls output#dialReadout {
+    min-width: 16ch;
+    text-align: left;
+  }
+
   .placeholder {
     background: repeating-linear-gradient(
       135deg, var(--accent-soft), var(--accent-soft) 10px, transparent 10px, transparent 20px
@@ -273,9 +328,25 @@
 <section id="curve-dial" aria-labelledby="curve-dial-h">
   <p class="kicker">Part 2</p>
   <h2 id="curve-dial-h">A curve is just a dial that outputs a point</h2>
-  <div class="placeholder">
-    <strong>Build target for overnight session</strong>
-    Parametric-curve dial interactive: a single slider/play control for a parameter <code>u</code> from 0&nbsp;to&nbsp;1, with a dot tracing a path (start with a simple curve, e.g. a quarter-circle or S-curve) so a middle/high schooler sees "plug in a number, get a point out" before Bezier curves are introduced. See docs/roadmap.md "Near term" and docs/prd.md Section 3 of the narrative spine.
+  <p>Forget how the curve <em>looks</em> for a second. Underneath, a curve is a tiny machine: you feed it one number, <code>u</code>, somewhere between 0 and 1, and it hands back a single point. Turn the dial from 0 to 1 and the point sweeps out the whole curve. Try it: drag the slider, or press play and watch the dot move on its own.</p>
+
+  <div class="interactive">
+    <div class="dial-stage">
+      <div class="dial-viewport">
+        <svg id="dialSvg" viewBox="0 0 240 150" width="240" height="150" role="img" aria-label="An S-shaped curve with a dot that slides along it as the parameter u changes">
+          <path id="dialPath" fill="none" stroke="#c9c2b4" stroke-width="2"></path>
+          <circle id="dialDot" r="6" fill="#b5451b"></circle>
+        </svg>
+      </div>
+    </div>
+    <div class="controls">
+      <button type="button" id="dialPlayBtn" class="play-btn" aria-pressed="false" aria-label="Play animation">&#9654; Play</button>
+      <label for="dialSlider">u</label>
+      <input type="range" id="dialSlider" min="0" max="1" step="0.01" value="0"
+             aria-describedby="dialReadout">
+      <output id="dialReadout" for="dialSlider" aria-live="polite">u = 0.00 &middot; point (30, 120)</output>
+    </div>
+    <p class="caption" id="dialCaption">The dot's position is never stored &mdash; it's <em>calculated</em> from <code>u</code> every time. That's the trick every curve in this page uses, Bezier included: a formula that turns one number into a point.</p>
   </div>
 </section>
 
@@ -363,6 +434,108 @@
 
   slider.addEventListener("input", (e) => applyZoom(parseFloat(e.target.value)));
   applyZoom(parseFloat(slider.value));
+})();
+</script>
+
+<script>
+(function () {
+  "use strict";
+
+  // Parametric curve for Section 3: an easing-based S-curve. The only
+  // thing that matters for the "dial" idea is the shape of this one
+  // function — evaluate(u) takes a number 0..1 and returns a point.
+  // A later Bezier interactive can follow the same evaluate(u) -> {x, y}
+  // shape (just with control points baked into its own formula) without
+  // needing anything else from this file.
+  const X0 = 30, X1 = 210; // left -> right, in the SVG's viewBox coordinates
+  const Y0 = 120, Y1 = 30; // bottom -> top
+
+  function evaluate(u) {
+    const eased = u * u * (3 - 2 * u); // smoothstep: gives the S shape
+    return {
+      x: X0 + u * (X1 - X0),
+      y: Y0 + eased * (Y1 - Y0)
+    };
+  }
+
+  // Build the faint static path by sampling the same evaluate() function
+  // that drives the dot, so the drawn line and the moving point can
+  // never disagree with each other.
+  function buildPathD() {
+    const steps = 48;
+    const parts = [];
+    for (let i = 0; i <= steps; i++) {
+      const p = evaluate(i / steps);
+      parts.push((i === 0 ? "M" : "L") + p.x.toFixed(2) + " " + p.y.toFixed(2));
+    }
+    return parts.join(" ");
+  }
+
+  const svgPath = document.getElementById("dialPath");
+  const dot = document.getElementById("dialDot");
+  const slider = document.getElementById("dialSlider");
+  const readout = document.getElementById("dialReadout");
+  const playBtn = document.getElementById("dialPlayBtn");
+
+  svgPath.setAttribute("d", buildPathD());
+
+  const SWEEP_MS = 2200; // time in ms for one 0 -> 1 sweep
+  let playing = false;
+  let direction = 1; // ping-pongs between 0 -> 1 and 1 -> 0
+  let rafId = null;
+  let lastTime = null;
+  let lastAnnounce = 0;
+
+  function render(u, announceNow) {
+    const p = evaluate(u);
+    dot.setAttribute("cx", p.x);
+    dot.setAttribute("cy", p.y);
+
+    const now = (window.performance && performance.now) ? performance.now() : Date.now();
+    if (announceNow || now - lastAnnounce > 150) {
+      readout.textContent = "u = " + u.toFixed(2) + " · point (" + Math.round(p.x) + ", " + Math.round(p.y) + ")";
+      lastAnnounce = now;
+    }
+  }
+
+  function setPlaying(next) {
+    playing = next;
+    playBtn.textContent = (playing ? "⏸ Pause" : "▶ Play");
+    playBtn.setAttribute("aria-pressed", playing ? "true" : "false");
+    playBtn.setAttribute("aria-label", playing ? "Pause animation" : "Play animation");
+
+    if (playing) {
+      lastTime = null;
+      rafId = requestAnimationFrame(tick);
+    } else if (rafId !== null) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+  }
+
+  function tick(now) {
+    if (lastTime === null) lastTime = now;
+    const dt = now - lastTime;
+    lastTime = now;
+
+    let u = parseFloat(slider.value) + (direction * dt) / SWEEP_MS;
+    if (u >= 1) { u = 1; direction = -1; }
+    else if (u <= 0) { u = 0; direction = 1; }
+
+    slider.value = u;
+    render(u, false);
+
+    if (playing) rafId = requestAnimationFrame(tick);
+  }
+
+  slider.addEventListener("input", (e) => {
+    if (playing) setPlaying(false);
+    render(parseFloat(e.target.value), true);
+  });
+
+  playBtn.addEventListener("click", () => setPlaying(!playing));
+
+  render(parseFloat(slider.value), true);
 })();
 </script>
 
