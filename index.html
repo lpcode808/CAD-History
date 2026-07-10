@@ -244,6 +244,91 @@
     text-align: left;
   }
 
+  /* --- Bezier interactive (Section 4, the deep centerpiece) --- */
+
+  .bezier-stage {
+    display: flex;
+    justify-content: center;
+    margin: 1.25rem 0;
+  }
+
+  .bezier-viewport {
+    width: 100%;
+    max-width: 580px;
+    background: #f3f0ea;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 0.75rem;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  svg#bezierSvg {
+    flex: none;
+    width: 100%;
+    height: auto;
+    max-width: 560px;
+    display: block;
+    touch-action: none; /* the SVG owns touch drags so the page doesn't scroll under a finger */
+  }
+
+  .bezier-polygon {
+    fill: none;
+    stroke: #b3ad9f;
+    stroke-width: 1.5;
+    stroke-dasharray: 5 5;
+  }
+
+  .bezier-curve {
+    fill: none;
+    stroke: var(--accent);
+    stroke-width: 3;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+
+  .handle {
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .handle:active { cursor: grabbing; }
+
+  .handle .hit { fill: transparent; }
+
+  .handle .dot {
+    fill: var(--accent);
+    stroke: var(--paper);
+    stroke-width: 2;
+  }
+
+  .handle .ring {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 2;
+    opacity: 0;
+  }
+
+  .handle:focus { outline: none; }
+  .handle:focus .ring,
+  .handle:focus-visible .ring { opacity: 1; }
+
+  #bezierCountReadout {
+    min-width: 12ch;
+    text-align: left;
+  }
+
+  .bezier-reveal {
+    background: var(--accent-soft);
+    border-left: 3px solid var(--accent);
+    border-radius: 4px;
+    padding: 0.8rem 0.95rem;
+    color: #4a463e;
+  }
+
+  .bezier-reveal:empty { display: none; }
+
   .placeholder {
     background: repeating-linear-gradient(
       135deg, var(--accent-soft), var(--accent-soft) 10px, transparent 10px, transparent 20px
@@ -353,10 +438,33 @@
 <section id="bezier" aria-labelledby="bezier-h">
   <p class="kicker">Part 3 — The Main Event</p>
   <h2 id="bezier-h">Bezier curves: control by points</h2>
-  <div class="placeholder">
-    <strong>Build target for overnight session</strong>
-    The deep centerpiece interactive: 3&ndash;5 draggable control points forming a Bezier curve, degree/point-count control, and a guided reveal of the two drawbacks the source deck names &mdash; oscillation at higher degree, and global modification (moving one point reshapes the whole curve). This section should get the most build time and page real estate of the whole page. See docs/prd.md narrative spine, Section 4, and docs/opus-plan.md's original description of the Bezier interactive.
+  <p>Here's the idea that changed everything. Instead of typing in an equation, what if you could just drop a few points and let the computer draw a smooth curve that follows them? That's a <strong>Bezier curve</strong> — invented by Pierre Bezier in the 1960s to design the sweeping body panels of Renault cars. The dots are called <em>control points</em>, and the curve gets pulled toward them like they're magnets.</p>
+  <p>Grab any orange dot below and drag it around. The curve redraws instantly. When you're comfortable, use the slider to add more control points and see what happens.</p>
+
+  <div class="interactive">
+    <div class="bezier-stage">
+      <div class="bezier-viewport">
+        <svg id="bezierSvg" viewBox="0 0 320 220"
+             role="group"
+             aria-label="A Bezier curve you can reshape by dragging its control points">
+          <path id="bezierPolygon" class="bezier-polygon"></path>
+          <path id="bezierCurve" class="bezier-curve"></path>
+          <g id="bezierHandles"></g>
+        </svg>
+      </div>
+    </div>
+    <div class="controls">
+      <label for="bezierCount">Control points</label>
+      <input type="range" id="bezierCount" min="3" max="8" step="1" value="4"
+             aria-describedby="bezierCountReadout">
+      <output id="bezierCountReadout" for="bezierCount">4 · degree 3</output>
+    </div>
+    <p class="caption" id="bezierHint">Drag any orange dot to reshape the curve. Keyboard: press Tab to select a point, then use the arrow keys to nudge it (hold Shift for bigger steps).</p>
+    <p class="caption bezier-reveal" id="bezierGlobalCaption" aria-live="polite"></p>
+    <p class="caption bezier-reveal" id="bezierOscCaption" aria-live="polite"></p>
   </div>
+
+  <p>So Bezier curves handed designers something amazing: draw almost any smooth shape just by nudging a handful of points. But you probably just bumped into both of their catches. Adding more points doesn't give you more control — past a few, the curve starts wiggling on its own. And there's no such thing as a small, local edit: every point tugs on the <em>entire</em> curve at once. Those two limits are exactly the problems the next generation of curves — the ones inside every CAD program today — were built to fix.</p>
 </section>
 
 <section id="wrap-up" aria-labelledby="wrap-up-h">
@@ -536,6 +644,246 @@
   playBtn.addEventListener("click", () => setPlaying(!playing));
 
   render(parseFloat(slider.value), true);
+})();
+</script>
+
+<script>
+(function () {
+  "use strict";
+
+  const SVG_NS = "http://www.w3.org/2000/svg";
+  const VIEW_W = 320, VIEW_H = 220;
+  const MARGIN = 14;              // keeps points from being lost at the very edge
+  const NUDGE = 4, NUDGE_BIG = 16; // keyboard steps (SVG units), Shift = bigger
+  const SAMPLES = 90;             // curve smoothness
+
+  const svg = document.getElementById("bezierSvg");
+  const polygonPath = document.getElementById("bezierPolygon");
+  const curvePath = document.getElementById("bezierCurve");
+  const handleLayer = document.getElementById("bezierHandles");
+  const countSlider = document.getElementById("bezierCount");
+  const countReadout = document.getElementById("bezierCountReadout");
+  const globalCaption = document.getElementById("bezierGlobalCaption");
+  const oscCaption = document.getElementById("bezierOscCaption");
+
+  // Curve evaluation via de Casteljau's algorithm: evaluate(points, t)
+  // takes the control points and a parameter t in 0..1 and returns the
+  // one point on the curve. Same "plug in a number, get a point" shape as
+  // Section 3's evaluate(), just with the control points passed in.
+  function evaluate(controlPts, t) {
+    const a = controlPts.map((p) => ({ x: p.x, y: p.y }));
+    for (let r = 1; r < a.length; r++) {
+      for (let i = 0; i < a.length - r; i++) {
+        a[i].x += (a[i + 1].x - a[i].x) * t;
+        a[i].y += (a[i + 1].y - a[i].y) * t;
+      }
+    }
+    return a[0];
+  }
+
+  // Default layout for a given point count: evenly spaced across the width
+  // with y alternating above/below the centre line (a zigzag). At the
+  // default of 4 points this reads as one clean, well-behaved wave; pushed
+  // to 8 points the same pattern is a high-degree curve that visibly
+  // wiggles and drifts off the points — which is exactly the lesson.
+  function defaultLayout(n) {
+    const out = [];
+    const span = VIEW_W - MARGIN * 2 - 26; // small inset so end dots aren't clipped
+    const startX = MARGIN + 13;
+    const centerY = VIEW_H / 2;
+    const amp = 64;
+    for (let i = 0; i < n; i++) {
+      out.push({
+        x: startX + (n === 1 ? 0 : (span * i) / (n - 1)),
+        y: centerY + (i % 2 === 0 ? -amp : amp)
+      });
+    }
+    return out;
+  }
+
+  let points = defaultLayout(parseInt(countSlider.value, 10));
+  let handles = [];        // one {group} per control point
+  let activeIndex = -1;
+  let dragStartPos = null;
+  let globalRevealed = false;
+  let oscRevealed = false;
+
+  function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+
+  // Pointer client coords -> SVG viewBox coords. Our SVG only ever scales
+  // and translates (no rotation), so reading the screen CTM is enough.
+  function clientToSvg(evt) {
+    const ctm = svg.getScreenCTM();
+    return {
+      x: (evt.clientX - ctm.e) / ctm.a,
+      y: (evt.clientY - ctm.f) / ctm.d
+    };
+  }
+
+  function buildCurveD() {
+    const parts = [];
+    for (let i = 0; i <= SAMPLES; i++) {
+      const p = evaluate(points, i / SAMPLES);
+      parts.push((i === 0 ? "M" : "L") + p.x.toFixed(2) + " " + p.y.toFixed(2));
+    }
+    return parts.join(" ");
+  }
+
+  function buildPolygonD() {
+    return points
+      .map((p, i) => (i === 0 ? "M" : "L") + p.x.toFixed(2) + " " + p.y.toFixed(2))
+      .join(" ");
+  }
+
+  function handleLabel(i) {
+    const p = points[i];
+    return "Control point " + (i + 1) + " of " + points.length +
+      ", at " + Math.round(p.x) + ", " + Math.round(p.y) +
+      ". Drag it, or use the arrow keys to move it.";
+  }
+
+  function positionHandle(i) {
+    const p = points[i];
+    const h = handles[i];
+    h.group.setAttribute("aria-label", handleLabel(i));
+    h.hit.setAttribute("cx", p.x);
+    h.hit.setAttribute("cy", p.y);
+    h.ring.setAttribute("cx", p.x);
+    h.ring.setAttribute("cy", p.y);
+    h.dot.setAttribute("cx", p.x);
+    h.dot.setAttribute("cy", p.y);
+  }
+
+  function drawCurve() {
+    curvePath.setAttribute("d", buildCurveD());
+    polygonPath.setAttribute("d", buildPolygonD());
+  }
+
+  function setPoint(i, x, y) {
+    points[i].x = clamp(x, MARGIN, VIEW_W - MARGIN);
+    points[i].y = clamp(y, MARGIN, VIEW_H - MARGIN);
+    positionHandle(i);
+    drawCurve();
+  }
+
+  function revealGlobal() {
+    if (globalRevealed) return;
+    globalRevealed = true;
+    globalCaption.textContent =
+      "See that? Moving one point changed the curve everywhere, not just the " +
+      "stretch right next to it. That's called global modification — and it's a " +
+      "real headache: on a big CAD model, one tiny tweak can ripple across the " +
+      "whole shape.";
+  }
+
+  function revealOsc() {
+    if (oscRevealed) return;
+    oscRevealed = true;
+    oscCaption.textContent =
+      "Notice how the curve now wiggles and pulls away from the points instead of " +
+      "tracing them neatly? That's the other big Bezier catch: past a handful of " +
+      "points, adding more makes the curve harder to predict and control, not easier.";
+  }
+
+  function makeHandle(i) {
+    const group = document.createElementNS(SVG_NS, "g");
+    group.setAttribute("class", "handle");
+    group.setAttribute("tabindex", "0");
+    group.setAttribute("role", "button");
+
+    const hit = document.createElementNS(SVG_NS, "circle");
+    hit.setAttribute("class", "hit");
+    hit.setAttribute("r", "18"); // generous touch target over the small visible dot
+
+    const ring = document.createElementNS(SVG_NS, "circle");
+    ring.setAttribute("class", "ring");
+    ring.setAttribute("r", "13");
+
+    const dot = document.createElementNS(SVG_NS, "circle");
+    dot.setAttribute("class", "dot");
+    dot.setAttribute("r", "7");
+
+    group.appendChild(hit);
+    group.appendChild(ring);
+    group.appendChild(dot);
+
+    group.addEventListener("pointerdown", (e) => onPointerDown(e, i));
+    group.addEventListener("pointermove", onPointerMove);
+    group.addEventListener("pointerup", onPointerUp);
+    group.addEventListener("pointercancel", onPointerUp);
+    group.addEventListener("keydown", (e) => onKeyDown(e, i));
+
+    return { group, hit, ring, dot };
+  }
+
+  function onPointerDown(e, i) {
+    e.preventDefault();
+    activeIndex = i;
+    dragStartPos = { x: points[i].x, y: points[i].y };
+    handles[i].group.focus();
+    if (e.pointerId !== undefined && handles[i].group.setPointerCapture) {
+      handles[i].group.setPointerCapture(e.pointerId);
+    }
+  }
+
+  function onPointerMove(e) {
+    if (activeIndex < 0) return;
+    e.preventDefault();
+    const p = clientToSvg(e);
+    setPoint(activeIndex, p.x, p.y);
+  }
+
+  function onPointerUp() {
+    if (activeIndex < 0) return;
+    const i = activeIndex;
+    activeIndex = -1;
+    if (dragStartPos) {
+      const moved =
+        Math.abs(points[i].x - dragStartPos.x) > 0.5 ||
+        Math.abs(points[i].y - dragStartPos.y) > 0.5;
+      dragStartPos = null;
+      if (moved) revealGlobal();
+    }
+  }
+
+  function onKeyDown(e, i) {
+    const step = e.shiftKey ? NUDGE_BIG : NUDGE;
+    let dx = 0, dy = 0;
+    switch (e.key) {
+      case "ArrowLeft": dx = -step; break;
+      case "ArrowRight": dx = step; break;
+      case "ArrowUp": dy = -step; break;
+      case "ArrowDown": dy = step; break;
+      default: return;
+    }
+    e.preventDefault();
+    setPoint(i, points[i].x + dx, points[i].y + dy);
+    revealGlobal(); // a keyboard nudge is a real, committed move
+  }
+
+  function rebuildHandles() {
+    handleLayer.textContent = "";
+    handles = points.map((_, i) => makeHandle(i));
+    handles.forEach((h) => handleLayer.appendChild(h.group));
+    handles.forEach((_, i) => positionHandle(i));
+  }
+
+  function updateCountReadout(n) {
+    countReadout.textContent = n + " · degree " + (n - 1);
+  }
+
+  countSlider.addEventListener("input", () => {
+    const n = parseInt(countSlider.value, 10);
+    points = defaultLayout(n);
+    rebuildHandles();
+    drawCurve();
+    updateCountReadout(n);
+    if (n >= 6) revealOsc();
+  });
+
+  rebuildHandles();
+  drawCurve();
+  updateCountReadout(points.length);
 })();
 </script>
 
