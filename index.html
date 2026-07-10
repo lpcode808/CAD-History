@@ -1,0 +1,370 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Computers Draw Curves — A CAD History Explorable</title>
+<meta name="description" content="An interactive explainer on how CAD software represents shapes, built from an MIT lecture on Computer Aided Design.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --font-display: 'Sora', system-ui, sans-serif;
+    --font-body: 'Source Serif 4', Georgia, serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, monospace;
+
+    --ink: #1a1a1e;
+    --paper: #faf8f4;
+    --panel: #ffffff;
+    --line: #d8d4cb;
+    --accent: #b5451b;
+    --accent-soft: #f0e2d6;
+    --vector-color: #1f6f5c;
+    --raster-color: #b5451b;
+  }
+
+  * { box-sizing: border-box; }
+
+  html { scroll-behavior: smooth; }
+
+  body {
+    margin: 0;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-body);
+    font-size: 1.05rem;
+    line-height: 1.6;
+  }
+
+  h1, h2, h3, .label, button, .nav {
+    font-family: var(--font-display);
+  }
+
+  section {
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 3rem 1.25rem;
+  }
+
+  section + section {
+    border-top: 1px solid var(--line);
+  }
+
+  h1 {
+    font-size: clamp(1.9rem, 5vw, 2.6rem);
+    line-height: 1.15;
+    margin: 0 0 0.5rem;
+  }
+
+  h2 {
+    font-size: clamp(1.4rem, 4vw, 1.8rem);
+    margin: 0 0 1rem;
+  }
+
+  .kicker {
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin: 0 0 0.75rem;
+  }
+
+  .hero {
+    padding-top: 4rem;
+    padding-bottom: 2.5rem;
+  }
+
+  .hero p.lede {
+    font-size: 1.2rem;
+  }
+
+  .source-note {
+    font-family: var(--font-mono);
+    font-size: 0.8rem;
+    color: #6b675f;
+    margin-top: 2rem;
+  }
+
+  /* --- interactive panels --- */
+
+  .interactive {
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    padding: 1.25rem;
+    margin: 1.5rem 0;
+  }
+
+  .stage {
+    display: grid;
+    grid-template-columns: 1fr;
+    gap: 1.25rem;
+    align-items: start;
+    justify-items: center;
+    margin: 1.25rem 0;
+  }
+
+  @media (min-width: 640px) {
+    .stage {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+
+  .panel {
+    width: 100%;
+    max-width: 220px;
+    text-align: center;
+  }
+
+  .panel .label {
+    font-size: 0.9rem;
+    font-weight: 600;
+    margin-bottom: 0.5rem;
+  }
+
+  .panel.raster .label { color: var(--raster-color); }
+  .panel.vector .label { color: var(--vector-color); }
+
+  .viewport {
+    width: 220px;
+    height: 220px;
+    max-width: 100%;
+    aspect-ratio: 1 / 1;
+    margin: 0 auto;
+    overflow: hidden;
+    background: #f3f0ea;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  canvas#rasterCanvas,
+  svg#vectorSvg {
+    flex: none;
+    width: 200px;
+    height: 200px;
+    transform-origin: 62% 30%; /* a spike tip's edge, so it stays in frame at every zoom */
+  }
+
+  canvas#rasterCanvas {
+    image-rendering: pixelated;
+    image-rendering: crisp-edges;
+  }
+
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 1.25rem;
+    flex-wrap: wrap;
+  }
+
+  .controls label {
+    font-family: var(--font-display);
+    font-size: 0.85rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .controls input[type="range"] {
+    flex: 1;
+    min-width: 140px;
+  }
+
+  .controls output {
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+    min-width: 3.5ch;
+    text-align: right;
+  }
+
+  .caption {
+    font-size: 0.92rem;
+    color: #4a463e;
+    margin-top: 1rem;
+  }
+
+  .placeholder {
+    background: repeating-linear-gradient(
+      135deg, var(--accent-soft), var(--accent-soft) 10px, transparent 10px, transparent 20px
+    );
+    border: 1px dashed var(--accent);
+    border-radius: 12px;
+    padding: 2rem 1.25rem;
+    text-align: center;
+    color: #6b3617;
+    font-family: var(--font-mono);
+    font-size: 0.85rem;
+  }
+
+  .placeholder strong {
+    display: block;
+    font-family: var(--font-display);
+    font-size: 1rem;
+    margin-bottom: 0.5rem;
+  }
+
+  footer {
+    max-width: 44rem;
+    margin: 0 auto;
+    padding: 2rem 1.25rem 4rem;
+    font-size: 0.85rem;
+    color: #6b675f;
+  }
+
+  a { color: var(--accent); }
+
+  .visually-hidden {
+    position: absolute;
+    width: 1px; height: 1px;
+    overflow: hidden;
+    clip: rect(0 0 0 0);
+    white-space: nowrap;
+  }
+</style>
+</head>
+<body>
+
+<section class="hero">
+  <p class="kicker">A CAD History Explorable</p>
+  <h1>How does a computer know what a curve looks like?</h1>
+  <p class="lede">Every part designed on a computer — a phone case, a car door, a bike frame — starts as a shape the computer has to store as numbers. That turns out to be a much trickier problem than it sounds, and the way engineers solved it is a genuinely good story.</p>
+  <p>In 1957, the first CAD programs could barely draw a straight line. By the 1980s, software could draw <em>any</em> curve you could imagine — smoothly, exactly, and editable with a mouse. This page walks through the single idea that got them there: the <strong>Bezier curve</strong>.</p>
+  <p class="source-note">Source: MIT 16.810, "Computer Aided Design," Prof. Olivier de Weck, 2007.</p>
+</section>
+
+<section id="pixels-vectors" aria-labelledby="pixels-vectors-h">
+  <p class="kicker">Part 1</p>
+  <h2 id="pixels-vectors-h">Pixels break. Shapes don't.</h2>
+  <p>Zoom into a photo and it turns into little colored squares. Zoom into a CAD drawing and&nbsp;&mdash;&nbsp;nothing happens. It just stays sharp. Try it below: the same star, drawn two different ways, zoomed to the same amount.</p>
+
+  <div class="interactive">
+    <div class="stage">
+      <div class="panel raster">
+        <p class="label">Raster (a grid of pixels)</p>
+        <div class="viewport">
+          <canvas id="rasterCanvas" width="24" height="24"></canvas>
+        </div>
+      </div>
+      <div class="panel vector">
+        <p class="label">Vector (math &amp; points)</p>
+        <div class="viewport">
+          <svg id="vectorSvg" viewBox="0 0 24 24" width="200" height="200" role="img" aria-label="A star drawn as a smooth vector shape"></svg>
+        </div>
+      </div>
+    </div>
+    <div class="controls">
+      <label for="zoomSlider">Zoom</label>
+      <input type="range" id="zoomSlider" min="1" max="9" step="0.1" value="1"
+             aria-describedby="zoomReadout">
+      <output id="zoomReadout" for="zoomSlider">1.0×</output>
+    </div>
+    <p class="caption" id="zoomCaption">At 1× both stars look identical. Drag the slider up — one falls apart into blocks, the other stays a star.</p>
+  </div>
+
+  <p>A raster image is just a grid where every square has one color. There's no idea of "star" in there at all — just pixels. A vector shape stores the <em>rule</em> for the star: here are the points, here's how to connect them. Zoom in and the computer just re-solves the rule at a higher resolution. CAD software has to work this second way, because parts get manufactured at wildly different scales than they're viewed on screen.</p>
+</section>
+
+<section id="curve-dial" aria-labelledby="curve-dial-h">
+  <p class="kicker">Part 2</p>
+  <h2 id="curve-dial-h">A curve is just a dial that outputs a point</h2>
+  <div class="placeholder">
+    <strong>Build target for overnight session</strong>
+    Parametric-curve dial interactive: a single slider/play control for a parameter <code>u</code> from 0&nbsp;to&nbsp;1, with a dot tracing a path (start with a simple curve, e.g. a quarter-circle or S-curve) so a middle/high schooler sees "plug in a number, get a point out" before Bezier curves are introduced. See docs/roadmap.md "Near term" and docs/prd.md Section 3 of the narrative spine.
+  </div>
+</section>
+
+<section id="bezier" aria-labelledby="bezier-h">
+  <p class="kicker">Part 3 — The Main Event</p>
+  <h2 id="bezier-h">Bezier curves: control by points</h2>
+  <div class="placeholder">
+    <strong>Build target for overnight session</strong>
+    The deep centerpiece interactive: 3&ndash;5 draggable control points forming a Bezier curve, degree/point-count control, and a guided reveal of the two drawbacks the source deck names &mdash; oscillation at higher degree, and global modification (moving one point reshapes the whole curve). This section should get the most build time and page real estate of the whole page. See docs/prd.md narrative spine, Section 4, and docs/opus-plan.md's original description of the Bezier interactive.
+  </div>
+</section>
+
+<section id="wrap-up" aria-labelledby="wrap-up-h">
+  <p class="kicker">So What?</p>
+  <h2 id="wrap-up-h">This idea is everywhere, once you know to look</h2>
+  <div class="placeholder">
+    <strong>Build target for overnight session</strong>
+    Short recap + real-world pointer section: fonts (every letter you're reading is Bezier curves), SVG graphics, video game paths/camera easing, vector illustration tools (Illustrator, Figma). Keep it brief &mdash; this is a landing, not a new lesson.
+  </div>
+</section>
+
+<footer>
+  <p>Built by Justin Lai as a hand-made explorable explanation, in the spirit of Bret Victor's essays on direct manipulation. Interaction design ideas here draw on that tradition and on Pomax's <a href="https://pomax.github.io/bezierinfo/" target="_blank" rel="noopener">A Primer on Bézier Curves</a> — worth reading if this page leaves you curious for more.</p>
+</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  // Shared star geometry (same points feed both the canvas raster
+  // draw and the SVG vector draw, so the two panels show the exact
+  // same shape at every zoom level).
+  function starPoints(cx, cy, outerR, innerR, spikes) {
+    const points = [];
+    const step = Math.PI / spikes;
+    let rot = -Math.PI / 2;
+    for (let i = 0; i < spikes; i++) {
+      points.push([cx + Math.cos(rot) * outerR, cy + Math.sin(rot) * outerR]);
+      rot += step;
+      points.push([cx + Math.cos(rot) * innerR, cy + Math.sin(rot) * innerR]);
+      rot += step;
+    }
+    return points;
+  }
+
+  const pts = starPoints(12, 12, 10, 4, 5);
+
+  // --- Raster panel: draw once onto a deliberately tiny canvas ---
+  const canvas = document.getElementById("rasterCanvas");
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#b5451b";
+  ctx.beginPath();
+  pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+  ctx.closePath();
+  ctx.fill();
+
+  // --- Vector panel: same points, drawn as a real SVG path ---
+  const svg = document.getElementById("vectorSvg");
+  const path = document.createElementNS("http://www.w3.org/2000/svg", "polygon");
+  path.setAttribute("points", pts.map((p) => p.join(",")).join(" "));
+  path.setAttribute("fill", "#1f6f5c");
+  svg.appendChild(path);
+
+  // --- Zoom control drives both panels identically via CSS scale ---
+  const slider = document.getElementById("zoomSlider");
+  const readout = document.getElementById("zoomReadout");
+  const caption = document.getElementById("zoomCaption");
+  const canvasEl = canvas;
+  const svgEl = svg;
+
+  function applyZoom(z) {
+    const t = "scale(" + z + ")";
+    canvasEl.style.transform = t;
+    svgEl.style.transform = t;
+    readout.textContent = z.toFixed(1) + "×";
+
+    if (z < 1.5) {
+      caption.textContent = "At 1× both stars look identical. Drag the slider up — one falls apart into blocks, the other stays a star.";
+    } else if (z < 4) {
+      caption.textContent = "The raster star is already softening at the edges — you're seeing individual pixels get stretched.";
+    } else {
+      caption.textContent = "Now it's obvious: the raster star has become a blocky staircase. The vector star is running the exact same math it always was — it never had to “guess” at extra detail.";
+    }
+  }
+
+  slider.addEventListener("input", (e) => applyZoom(parseFloat(e.target.value)));
+  applyZoom(parseFloat(slider.value));
+})();
+</script>
+
+</body>
+</html>
