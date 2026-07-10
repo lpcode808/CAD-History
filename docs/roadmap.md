@@ -8,10 +8,11 @@ Scope and decisions locked in `docs/prd.md`: audience = middle/high schoolers, v
 - Section 1 (intro / "Why CAD?") — written, static, no interactive needed.
 - Section 2 (Pixels vs. shapes — Vector vs. Raster zoom interactive) — built and verified. Shared star geometry feeds both a canvas raster panel and an SVG vector panel; zoom slider (keyboard-accessible) scales both via `transform: scale()` anchored near a spike-edge (not dead center, so the staircase-vs-smooth-edge contrast stays visible at every zoom level — this was a real bug caught in verification, see git history).
 - `.claude/skills/verify/SKILL.md` — captures the launch/screenshot recipe and the flex-shrink gotcha discovered while building Section 2.
+- Section 3 (A curve is just a dial that outputs a point — parametric-curve dial interactive) — built and verified. Slider + play/pause control for parameter `u` (0–1) drives a dot along a static S-curve (smoothstep easing) drawn in SVG; the same `evaluate(u) -> {x, y}` function both samples the static path and positions the live dot, so they can't disagree. Live `aria-live` readout of u and the (x, y) point, throttled to ~150ms during animation so it doesn't spam screen readers. Verified keyboard-driven (arrow keys on the slider, Enter on the play button) at desktop (800×900) and mobile (375×800) viewports — SVG stays correctly sized at both (flex-shrink gotcha checked and avoided via `flex: none`).
 
 ## Near term
 
-- **Section 3 — the parametric-curve dial.** A single slider/play control for a parameter `u` from 0 to 1, with a dot tracing a path (start with something simple — a quarter-circle or S-curve, not Bezier yet). Goal: land "a curve is just a dial that outputs a point" before Bezier curves show up, so the control-point interaction in Section 4 doesn't feel arbitrary. This is a genuine prerequisite for Section 4, not just sequencing — Section 4 assumes the learner already has this mental model.
+_(none currently — Section 4 below is next up per the Mid-term ordering)_
 
 ## Mid term
 
