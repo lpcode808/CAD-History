@@ -5,9 +5,16 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>How Computers Draw Curves — A CAD History Explorable</title>
 <meta name="description" content="An interactive explainer on how CAD software represents shapes, built from an MIT lecture on Computer Aided Design.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://lpcode808.github.io/CAD-History/">
+<meta property="og:title" content="How Computers Draw Curves — A CAD History Explorable">
+<meta property="og:description" content="Pixels vs. vectors, parametric curves as a 0–1 dial, and draggable Bezier control points — an interactive explainer for learners with no CAD background.">
+<meta name="twitter:card" content="summary">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23faf8f4'/%3E%3Cpath d='M5 24 C10 6, 22 26, 27 8' fill='none' stroke='%23b5451b' stroke-width='3' stroke-linecap='round'/%3E%3Ccircle cx='5' cy='24' r='2.5' fill='%231a1a1e'/%3E%3Ccircle cx='27' cy='8' r='2.5' fill='%231a1a1e'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
+<noscript><link href="https://fonts.googleapis.com/css2?family=Sora:wght@400;500;600;700&family=Source+Serif+4:ital,wght@0,400;0,600;0,700;1,400&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet"></noscript>
 <style>
   :root {
     --font-display: 'Sora', system-ui, sans-serif;
@@ -19,6 +26,7 @@
     --panel: #ffffff;
     --line: #d8d4cb;
     --accent: #b5451b;
+    --accent-ink: #9b3712;
     --accent-soft: #f0e2d6;
     --vector-color: #1f6f5c;
     --raster-color: #b5451b;
@@ -27,6 +35,9 @@
   * { box-sizing: border-box; }
 
   html { scroll-behavior: smooth; }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+  }
 
   body {
     margin: 0;
@@ -37,7 +48,7 @@
     line-height: 1.6;
   }
 
-  h1, h2, h3, .label, button, .nav {
+  h1, h2, .label, button {
     font-family: var(--font-display);
   }
 
@@ -221,10 +232,10 @@
     font-size: 0.85rem;
     font-weight: 600;
     padding: 0.45rem 1rem;
-    border: 1px solid var(--accent);
+    border: 1px solid var(--accent-ink);
     border-radius: 999px;
     background: var(--accent-soft);
-    color: var(--accent);
+    color: var(--accent-ink);
     cursor: pointer;
     white-space: nowrap;
   }
@@ -275,9 +286,18 @@
 
   .bezier-polygon {
     fill: none;
-    stroke: #b3ad9f;
+    stroke: #7b7467;
     stroke-width: 1.5;
     stroke-dasharray: 5 5;
+  }
+
+  .bezier-ghost {
+    fill: none;
+    stroke: #4f7d70;
+    stroke-width: 2;
+    stroke-dasharray: 4 4;
+    stroke-linecap: round;
+    stroke-linejoin: round;
   }
 
   .bezier-curve {
@@ -329,26 +349,6 @@
 
   .bezier-reveal:empty { display: none; }
 
-  .placeholder {
-    background: repeating-linear-gradient(
-      135deg, var(--accent-soft), var(--accent-soft) 10px, transparent 10px, transparent 20px
-    );
-    border: 1px dashed var(--accent);
-    border-radius: 12px;
-    padding: 2rem 1.25rem;
-    text-align: center;
-    color: #6b3617;
-    font-family: var(--font-mono);
-    font-size: 0.85rem;
-  }
-
-  .placeholder strong {
-    display: block;
-    font-family: var(--font-display);
-    font-size: 1rem;
-    margin-bottom: 0.5rem;
-  }
-
   footer {
     max-width: 44rem;
     margin: 0 auto;
@@ -358,23 +358,16 @@
   }
 
   a { color: var(--accent); }
-
-  .visually-hidden {
-    position: absolute;
-    width: 1px; height: 1px;
-    overflow: hidden;
-    clip: rect(0 0 0 0);
-    white-space: nowrap;
-  }
 </style>
 </head>
 <body>
 
+<main>
 <section class="hero">
   <p class="kicker">A CAD History Explorable</p>
   <h1>How does a computer know what a curve looks like?</h1>
   <p class="lede">Every part designed on a computer — a phone case, a car door, a bike frame — starts as a shape the computer has to store as numbers. That turns out to be a much trickier problem than it sounds, and the way engineers solved it is a genuinely good story.</p>
-  <p>In 1957, the first CAD programs could barely draw a straight line. By the 1980s, software could draw <em>any</em> curve you could imagine — smoothly, exactly, and editable with a mouse. This page walks through the single idea that got them there: the <strong>Bezier curve</strong>.</p>
+  <p>Early computer drafting systems in the 1960s could draw straight lines and circles, but smooth freeform curves — like a car hood or a shoe sole — were a hard problem. This page walks through the big breakthrough that made curved shapes editable with a mouse: the <strong>Bezier curve</strong>.</p>
   <p class="source-note">Source: MIT 16.810, "Computer Aided Design," Prof. Olivier de Weck, 2007.</p>
 </section>
 
@@ -388,7 +381,7 @@
       <div class="panel raster">
         <p class="label">Raster (a grid of pixels)</p>
         <div class="viewport">
-          <canvas id="rasterCanvas" width="24" height="24"></canvas>
+          <canvas id="rasterCanvas" width="24" height="24" role="img" aria-label="A star drawn as a 24 by 24 grid of pixels"></canvas>
         </div>
       </div>
       <div class="panel vector">
@@ -404,7 +397,7 @@
              aria-describedby="zoomReadout">
       <output id="zoomReadout" for="zoomSlider">1.0×</output>
     </div>
-    <p class="caption" id="zoomCaption">At 1× both stars look identical. Drag the slider up — one falls apart into blocks, the other stays a star.</p>
+    <p class="caption" id="zoomCaption" aria-live="polite">At 1× both stars look identical. Drag the slider up — one falls apart into blocks, the other stays a star.</p>
   </div>
 
   <p>A raster image is just a grid where every square has one color. There's no idea of "star" in there at all — just pixels. A vector shape stores the <em>rule</em> for the star: here are the points, here's how to connect them. Zoom in and the computer just re-solves the rule at a higher resolution. CAD software has to work this second way, because parts get manufactured at wildly different scales than they're viewed on screen.</p>
@@ -419,7 +412,7 @@
     <div class="dial-stage">
       <div class="dial-viewport">
         <svg id="dialSvg" viewBox="0 0 240 150" width="240" height="150" role="img" aria-label="An S-shaped curve with a dot that slides along it as the parameter u changes">
-          <path id="dialPath" fill="none" stroke="#c9c2b4" stroke-width="2"></path>
+          <path id="dialPath" fill="none" stroke="#7b7467" stroke-width="2"></path>
           <circle id="dialDot" r="6" fill="#b5451b"></circle>
         </svg>
       </div>
@@ -448,6 +441,7 @@
              role="group"
              aria-label="A Bezier curve you can reshape by dragging its control points">
           <path id="bezierPolygon" class="bezier-polygon"></path>
+          <path id="bezierGhost" class="bezier-ghost" aria-hidden="true"></path>
           <path id="bezierCurve" class="bezier-curve"></path>
           <g id="bezierHandles"></g>
         </svg>
@@ -459,7 +453,7 @@
              aria-describedby="bezierCountReadout">
       <output id="bezierCountReadout" for="bezierCount">4 · degree 3</output>
     </div>
-    <p class="caption" id="bezierHint">Drag any orange dot to reshape the curve. Keyboard: press Tab to select a point, then use the arrow keys to nudge it (hold Shift for bigger steps).</p>
+    <p class="caption" id="bezierHint">Drag any orange dot to reshape the curve — the dashed green line stays where the curve started so you can see the whole shape shift. Keyboard: press Tab to select a point, then use the arrow keys to nudge it (hold Shift for bigger steps).</p>
     <p class="caption bezier-reveal" id="bezierGlobalCaption" aria-live="polite"></p>
     <p class="caption bezier-reveal" id="bezierOscCaption" aria-live="polite"></p>
   </div>
@@ -483,6 +477,7 @@
 
   <p>Once you know the trick — points in, smooth curve out, everything connected to everything — you'll start spotting it everywhere. And if you're curious about the curves that came after, the primer linked in the footer picks up right where this page stops.</p>
 </section>
+</main>
 
 <footer>
   <p>Built by Justin Lai as a hand-made explorable explanation, in the spirit of Bret Victor's essays on direct manipulation. Interaction design ideas here draw on that tradition and on Pomax's <a href="https://pomax.github.io/bezierinfo/" target="_blank" rel="noopener">A Primer on Bézier Curves</a> — worth reading if this page leaves you curious for more.</p>
@@ -667,6 +662,7 @@
 
   const svg = document.getElementById("bezierSvg");
   const polygonPath = document.getElementById("bezierPolygon");
+  const ghostPath = document.getElementById("bezierGhost");
   const curvePath = document.getElementById("bezierCurve");
   const handleLayer = document.getElementById("bezierHandles");
   const countSlider = document.getElementById("bezierCount");
@@ -713,6 +709,7 @@
   let handles = [];        // one {group} per control point
   let activeIndex = -1;
   let dragStartPos = null;
+  let keyGhostIndex = -1;
   let globalRevealed = false;
   let oscRevealed = false;
 
@@ -741,6 +738,15 @@
     return points
       .map((p, i) => (i === 0 ? "M" : "L") + p.x.toFixed(2) + " " + p.y.toFixed(2))
       .join(" ");
+  }
+
+  function snapshotGhost() {
+    ghostPath.setAttribute("d", buildCurveD());
+  }
+
+  function clearGhost() {
+    ghostPath.setAttribute("d", "");
+    keyGhostIndex = -1;
   }
 
   function handleLabel(i) {
@@ -779,9 +785,10 @@
     globalRevealed = true;
     globalCaption.textContent =
       "See that? Moving one point changed the curve everywhere, not just the " +
-      "stretch right next to it. That's called global modification — and it's a " +
-      "real headache: on a big CAD model, one tiny tweak can ripple across the " +
-      "whole shape.";
+      "stretch right next to it (compare the orange curve against the dashed " +
+      "green line where it started). That's called global modification — and " +
+      "it's a real headache: on a big CAD model, one tiny tweak can ripple " +
+      "across the whole shape.";
   }
 
   function revealOsc() {
@@ -798,10 +805,11 @@
     group.setAttribute("class", "handle");
     group.setAttribute("tabindex", "0");
     group.setAttribute("role", "button");
+    group.setAttribute("aria-roledescription", "draggable control point");
 
     const hit = document.createElementNS(SVG_NS, "circle");
     hit.setAttribute("class", "hit");
-    hit.setAttribute("r", "18"); // generous touch target over the small visible dot
+    hit.setAttribute("r", "22"); // generous touch target over the small visible dot
 
     const ring = document.createElementNS(SVG_NS, "circle");
     ring.setAttribute("class", "ring");
@@ -820,6 +828,7 @@
     group.addEventListener("pointerup", onPointerUp);
     group.addEventListener("pointercancel", onPointerUp);
     group.addEventListener("keydown", (e) => onKeyDown(e, i));
+    group.addEventListener("blur", () => { if (keyGhostIndex === i) keyGhostIndex = -1; });
 
     return { group, hit, ring, dot };
   }
@@ -828,6 +837,8 @@
     e.preventDefault();
     activeIndex = i;
     dragStartPos = { x: points[i].x, y: points[i].y };
+    keyGhostIndex = -1;
+    snapshotGhost();
     handles[i].group.focus();
     if (e.pointerId !== undefined && handles[i].group.setPointerCapture) {
       handles[i].group.setPointerCapture(e.pointerId);
@@ -865,6 +876,10 @@
       default: return;
     }
     e.preventDefault();
+    if (keyGhostIndex !== i) {
+      snapshotGhost();
+      keyGhostIndex = i;
+    }
     setPoint(i, points[i].x + dx, points[i].y + dy);
     revealGlobal(); // a keyboard nudge is a real, committed move
   }
@@ -883,6 +898,7 @@
   countSlider.addEventListener("input", () => {
     const n = parseInt(countSlider.value, 10);
     points = defaultLayout(n);
+    clearGhost();
     rebuildHandles();
     drawCurve();
     updateCountReadout(n);
