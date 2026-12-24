@@ -10,7 +10,13 @@ Single `index.html`, no build step, no dependencies. Runtime surface is the brow
 ## Launch
 
 ```bash
-cd /Users/justinlai/Coding/CAD-History && python3 -m http.server 8934
+python3 -m http.server 8934
+```
+
+Or run the automated Playwright + WCAG contrast check directly from the repo root:
+
+```bash
+python3 verify.py
 ```
 
 ## Drive it
