@@ -339,6 +339,19 @@
     text-align: left;
   }
 
+  .sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    margin: -1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
   .bezier-reveal {
     background: var(--accent-soft);
     border-left: 3px solid var(--accent);
@@ -347,7 +360,14 @@
     color: #4a463e;
   }
 
-  .bezier-reveal:empty { display: none; }
+  .bezier-reveal:empty {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    height: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 
   footer {
     max-width: 44rem;
@@ -439,7 +459,8 @@
       <div class="bezier-viewport">
         <svg id="bezierSvg" viewBox="0 0 320 220"
              role="group"
-             aria-label="A Bezier curve you can reshape by dragging its control points">
+             aria-label="A Bezier curve you can reshape by dragging its control points"
+             aria-describedby="bezierHint">
           <path id="bezierPolygon" class="bezier-polygon"></path>
           <path id="bezierGhost" class="bezier-ghost" aria-hidden="true"></path>
           <path id="bezierCurve" class="bezier-curve"></path>
@@ -456,6 +477,7 @@
     <p class="caption" id="bezierHint">Drag any orange dot to reshape the curve — the dashed green line stays where the curve started so you can see the whole shape shift. Keyboard: press Tab to select a point, then use the arrow keys to nudge it (hold Shift for bigger steps).</p>
     <p class="caption bezier-reveal" id="bezierGlobalCaption" aria-live="polite"></p>
     <p class="caption bezier-reveal" id="bezierOscCaption" aria-live="polite"></p>
+    <p id="bezierStatus" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></p>
   </div>
 
   <p>So Bezier curves handed designers something amazing: draw almost any smooth shape just by nudging a handful of points. But you probably just bumped into both of their catches. Adding more points doesn't give you more control — past a few, the curve starts wiggling on its own. And there's no such thing as a small, local edit: every point tugs on the <em>entire</em> curve at once. Those two limits are exactly the problems the next generation of curves — the ones inside every CAD program today — were built to fix.</p>
@@ -660,6 +682,7 @@
   const MARGIN = 14;              // keeps points from being lost at the very edge
   const NUDGE = 4, NUDGE_BIG = 16; // keyboard steps (SVG units), Shift = bigger
   const SAMPLES = 90;             // curve smoothness
+  const STATUS_DEBOUNCE_MS = 120; // coalesce rapid key repeats for screen readers
 
   const svg = document.getElementById("bezierSvg");
   const polygonPath = document.getElementById("bezierPolygon");
@@ -670,6 +693,7 @@
   const countReadout = document.getElementById("bezierCountReadout");
   const globalCaption = document.getElementById("bezierGlobalCaption");
   const oscCaption = document.getElementById("bezierOscCaption");
+  const statusRegion = document.getElementById("bezierStatus");
 
   // Curve evaluation via de Casteljau's algorithm: evaluate(points, t)
   // takes the control points and a parameter t in 0..1 and returns the
@@ -713,6 +737,30 @@
   let keyGhostIndex = -1;
   let globalRevealed = false;
   let oscRevealed = false;
+  let statusTimer = null;
+
+  function clearStatus() {
+    if (statusTimer !== null) {
+      clearTimeout(statusTimer);
+      statusTimer = null;
+    }
+    statusRegion.textContent = "";
+  }
+
+  function scheduleStatus(message) {
+    if (statusTimer !== null) {
+      clearTimeout(statusTimer);
+    }
+    // Clear matching text first so repeated presses against a clamped edge
+    // produce a fresh DOM mutation and screen-reader re-announcement.
+    if (statusRegion.textContent === message) {
+      statusRegion.textContent = "";
+    }
+    statusTimer = setTimeout(() => {
+      statusRegion.textContent = message;
+      statusTimer = null;
+    }, STATUS_DEBOUNCE_MS);
+  }
 
   function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 
@@ -754,7 +802,7 @@
     const p = points[i];
     return "Control point " + (i + 1) + " of " + points.length +
       ", at " + Math.round(p.x) + ", " + Math.round(p.y) +
-      ". Drag it, or use the arrow keys to move it.";
+      ". Drag it, or use the arrow keys to move it (hold Shift for bigger steps).";
   }
 
   function positionHandle(i) {
@@ -775,10 +823,19 @@
   }
 
   function setPoint(i, x, y) {
-    points[i].x = clamp(x, MARGIN, VIEW_W - MARGIN);
-    points[i].y = clamp(y, MARGIN, VIEW_H - MARGIN);
+    const clampedX = clamp(x, MARGIN, VIEW_W - MARGIN);
+    const clampedY = clamp(y, MARGIN, VIEW_H - MARGIN);
+    const clamped = {
+      left: x <= MARGIN && clampedX === MARGIN,
+      right: x >= VIEW_W - MARGIN && clampedX === VIEW_W - MARGIN,
+      top: y <= MARGIN && clampedY === MARGIN,
+      bottom: y >= VIEW_H - MARGIN && clampedY === VIEW_H - MARGIN
+    };
+    points[i].x = clampedX;
+    points[i].y = clampedY;
     positionHandle(i);
     drawCurve();
+    return { x: clampedX, y: clampedY, clamped };
   }
 
   function revealGlobal() {
@@ -807,6 +864,7 @@
     group.setAttribute("tabindex", "0");
     group.setAttribute("role", "button");
     group.setAttribute("aria-roledescription", "draggable control point");
+    group.setAttribute("aria-describedby", "bezierHint");
 
     const hit = document.createElementNS(SVG_NS, "circle");
     hit.setAttribute("class", "hit");
@@ -881,7 +939,21 @@
       snapshotGhost();
       keyGhostIndex = i;
     }
-    setPoint(i, points[i].x + dx, points[i].y + dy);
+    const result = setPoint(i, points[i].x + dx, points[i].y + dy);
+    const rx = Math.round(result.x);
+    const ry = Math.round(result.y);
+    let edge = "";
+    if (dx < 0 && result.clamped.left) edge = "left edge";
+    else if (dx > 0 && result.clamped.right) edge = "right edge";
+    else if (dy < 0 && result.clamped.top) edge = "top edge";
+    else if (dy > 0 && result.clamped.bottom) edge = "bottom edge";
+
+    const label = "Control point " + (i + 1);
+    scheduleStatus(
+      edge
+        ? label + " at " + edge + ", " + rx + ", " + ry + "."
+        : label + " moved to " + rx + ", " + ry + "."
+    );
     revealGlobal(); // a keyboard nudge is a real, committed move
   }
 
@@ -900,6 +972,7 @@
     const n = parseInt(countSlider.value, 10);
     points = defaultLayout(n);
     clearGhost();
+    clearStatus();
     rebuildHandles();
     drawCurve();
     updateCountReadout(n);
